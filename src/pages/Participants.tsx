@@ -85,14 +85,26 @@ export default function Participants() {
 
   const save = useMutation({
     mutationFn: async (values: ParticipantFormValues) => {
-      if (!editing) return api(`/classes/${values.classId}/participants`, { body: values })
-      await api(`/participants/${editing.participantId}`, { method: 'PUT', body: { fullName: values.fullName, phoneNumber: values.phoneNumber, registrationNumber: values.registrationNumber } })
-      if (values.attendanceMode !== editing.attendanceMode) {
-        await api(`/enrollments/${editing.enrollmentId}`, { method: 'PUT', body: { attendanceMode: values.attendanceMode } })
+      if (!editing) {
+        return api<{ participants: Enrollment[] }>('/participants', {
+          body: {
+            fullName: values.fullName,
+            phoneNumber: values.phoneNumber,
+            registrationNumber: values.registrationNumber,
+            enrollments: values.enrollments,
+          },
+        })
       }
+      await api(`/participants/${editing.participantId}`, { method: 'PUT', body: { fullName: values.fullName, phoneNumber: values.phoneNumber, registrationNumber: values.registrationNumber } })
+      const attendanceMode = values.enrollments[0]?.attendanceMode
+      if (attendanceMode && attendanceMode !== editing.attendanceMode) {
+        await api(`/enrollments/${editing.enrollmentId}`, { method: 'PUT', body: { attendanceMode } })
+      }
+      return null
     },
-    onSuccess: () => {
-      message.success(editing ? 'Participant updated' : 'Participant added')
+    onSuccess: (res) => {
+      const classCount = res?.participants.length ?? 0
+      message.success(editing ? 'Participant updated' : classCount > 1 ? `Participant added to ${classCount} classes` : 'Participant added')
       setFormOpen(false)
       refresh()
     },

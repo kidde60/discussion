@@ -21,6 +21,13 @@ const personSchema = z.object({
 const editPersonSchema = personSchema.omit({ attendanceMode: true })
 const editEnrollmentSchema = z.object({ attendanceMode: modeSchema })
 const assignSchema = z.object({ groupId: z.union([z.coerce.number().int().positive(), z.null()]) })
+const enrollmentInputSchema = z.object({ classId: z.coerce.number().int().positive(), attendanceMode: modeSchema })
+const addParticipantSchema = personSchema.omit({ attendanceMode: true }).extend({
+  enrollments: z
+    .array(enrollmentInputSchema)
+    .min(1, 'Choose at least one class')
+    .refine((items) => new Set(items.map((i) => i.classId)).size === items.length, 'Choose each class only once'),
+})
 const importSchema = z.object({
   fileBase64: z.string().min(1),
   commit: z.boolean().default(false),
@@ -76,6 +83,47 @@ export async function classParticipants(req: Request, user: SessionUser | null, 
   if (req.method === 'POST' && rest.length === 1 && rest[0] === 'import') return importRoster(req, actor, classId)
 
   return jsonError(404, 'Not found')
+}
+
+// Adds one person to one or more classes in a single transaction.
+async function addParticipants(req: Request, user: SessionUser | null) {
+  const denied = requireAdmin(user)
+  if (denied) return denied
+  const actor = user as SessionUser
+
+  const parsed = addParticipantSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return jsonError(400, parsed.error.issues[0].message)
+  const { enrollments, ...person } = parsed.data
+
+  const result = await transaction(async (q) => {
+    const classIds = enrollments.map((e) => e.classId)
+    const classes = await q(`SELECT id FROM classes WHERE id = ANY($1::bigint[])`, [classIds])
+    if (classes.length !== classIds.length) return { status: 'INVALID_CLASS' as const, message: 'One or more classes were not found' }
+
+    let participantId: string | undefined
+    const enrollmentIds: string[] = []
+    for (const e of enrollments) {
+      const r = await enroll(q, e.classId, { ...person, attendanceMode: e.attendanceMode })
+      if (r.status === 'CONFLICT' || r.status === 'ALREADY_ENROLLED') return { status: r.status, message: r.message }
+      participantId = r.participantId
+      enrollmentIds.push(r.enrollmentId)
+    }
+    return { status: 'OK' as const, participantId: participantId!, enrollmentIds }
+  })
+
+  if (result.status === 'INVALID_CLASS') return jsonError(400, result.message)
+  if (result.status !== 'OK') return jsonError(409, result.message)
+
+  const rows = await query(`${ENROLLMENT_SELECT} WHERE enrollment_id = ANY($1::bigint[]) ORDER BY class_name`, [result.enrollmentIds])
+  await logActivity({
+    userId: actor.id,
+    action: 'PARTICIPANT_ADDED',
+    entityType: 'PARTICIPANT',
+    entityId: result.participantId,
+    description: `Added ${person.fullName} (${person.registrationNumber}) to ${result.enrollmentIds.length} ${result.enrollmentIds.length === 1 ? 'class' : 'classes'}`,
+    newValues: parsed.data,
+  })
+  return json({ participants: rows }, 201)
 }
 
 // Adds one person to a class. Reuses the person record when the registration number already exists.
@@ -301,6 +349,7 @@ async function importRoster(req: Request, actor: SessionUser, classId: number) {
 // Routes under /api/participants (person records and the all-classes list)
 export async function participants(req: Request, user: SessionUser | null, segments: string[], url: URL) {
   if (segments.length === 0 && req.method === 'GET') return listEnrollments(url, url.searchParams.get('classId') ? Number(url.searchParams.get('classId')) : null)
+  if (segments.length === 0 && req.method === 'POST') return addParticipants(req, user)
 
   const id = Number(segments[0])
   if (!Number.isInteger(id)) return jsonError(404, 'Not found')
