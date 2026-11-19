@@ -11,9 +11,11 @@ import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../services/api'
 import type { ClassSummary } from '../types/classes'
 import type { Enrollment } from '../types/participants'
-import type { AttendanceMode } from '../types/groups'
+import type { AttendanceMode, GroupSummary } from '../types/groups'
 import AttendanceTag from '../components/common/AttendanceTag'
 import PhoneCell from '../components/common/PhoneCell'
+
+const UNASSIGNED_GROUP = '__unassigned__'
 
 export default function Participants() {
   const { isAdmin } = useAuth()
@@ -52,7 +54,33 @@ export default function Participants() {
   })
   const classOptions = (classes.data ?? []).map((c) => ({ value: c.id, label: `${c.name} (${c.classCode})` }))
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['participants'] })
+  const groups = useQuery({
+    queryKey: ['groups', 'assignment-options'],
+    queryFn: () => api<{ groups: GroupSummary[] }>('/groups?status=ACTIVE').then((r) => r.groups),
+    enabled: isAdmin,
+  })
+  const assignmentGroups = groups.data ?? []
+  const groupOptionsFor = (p: Enrollment) => {
+    const options = assignmentGroups
+      .filter((g) => g.classId === p.classId && g.attendanceMode === p.attendanceMode)
+      .map((g) => ({ value: g.id, label: `${g.name} · ${g.availableSpaces} spaces left` }))
+    if (p.groupId && !options.some((o) => o.value === p.groupId)) {
+      options.unshift({ value: p.groupId, label: p.groupName ?? `Group ${p.groupId}` })
+    }
+    return [{ value: UNASSIGNED_GROUP, label: 'Unassigned' }, ...options]
+  }
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['participants'] })
+    queryClient.invalidateQueries({ queryKey: ['groups'] })
+    queryClient.invalidateQueries({ queryKey: ['group'] })
+    queryClient.invalidateQueries({ queryKey: ['group-members'] })
+    queryClient.invalidateQueries({ queryKey: ['unassigned'] })
+    queryClient.invalidateQueries({ queryKey: ['class'] })
+    queryClient.invalidateQueries({ queryKey: ['class-groups'] })
+    queryClient.invalidateQueries({ queryKey: ['classes'] })
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  }
   const fail = (err: unknown) => message.error(err instanceof ApiError ? err.message : 'Something went wrong')
 
   const save = useMutation({
@@ -80,6 +108,16 @@ export default function Participants() {
     onError: fail,
   })
 
+  const setGroup = useMutation({
+    mutationFn: ({ enrollment, groupId }: { enrollment: Enrollment; groupId: number | null }) =>
+      api(`/enrollments/${enrollment.enrollmentId}/group`, { method: 'PATCH', body: { groupId } }),
+    onSuccess: (_, variables) => {
+      message.success(variables.groupId ? 'Participant group updated' : 'Participant removed from group')
+      refresh()
+    },
+    onError: fail,
+  })
+
   const openAdd = () => {
     setEditing(null)
     setFormOpen(true)
@@ -99,7 +137,20 @@ export default function Participants() {
     {
       title: 'Group',
       dataIndex: 'groupName',
-      render: (v: string | null, p) => (v && p.groupId ? <Link to={`/groups/${p.groupId}`}>{v}</Link> : <Tag color="orange">Unassigned</Tag>),
+      render: (_: string | null, p) => {
+        if (!isAdmin) return p.groupName && p.groupId ? <Link to={`/groups/${p.groupId}`}>{p.groupName}</Link> : <Tag color="orange">Unassigned</Tag>
+        return (
+          <Select
+            size="small"
+            style={{ minWidth: 210 }}
+            value={p.groupId ?? UNASSIGNED_GROUP}
+            loading={groups.isLoading}
+            disabled={setGroup.isPending}
+            onChange={(value) => setGroup.mutate({ enrollment: p, groupId: value === UNASSIGNED_GROUP ? null : Number(value) })}
+            options={groupOptionsFor(p)}
+          />
+        )
+      },
     },
     ...(isAdmin
       ? [{
@@ -167,7 +218,7 @@ export default function Participants() {
         dataSource={participants.data ?? []}
         loading={participants.isLoading}
         pagination={{ pageSize: 25, hideOnSinglePage: true }}
-        scroll={{ x: 900 }}
+        scroll={{ x: 1100 }}
       />
 
       {isAdmin && (

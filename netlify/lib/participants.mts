@@ -364,8 +364,8 @@ export async function enrollments(req: Request, user: SessionUser | null, enroll
     return json({ deleted: true, personDeleted: remainingClasses === 0 })
   }
 
-  // Assigns an unassigned participant to a group, or removes them from their group (groupId null).
-  // Moving someone straight from one group to another is a transfer (Phase 6).
+  // Assigns, moves, or removes a participant within their class enrollment.
+  // A participant can have a different group for each class they are enrolled in.
   if (req.method === 'PATCH' && rest.length === 1 && rest[0] === 'group') {
     const parsed = assignSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return jsonError(400, 'Choose a group, or remove the participant from their group')
@@ -375,14 +375,32 @@ export async function enrollments(req: Request, user: SessionUser | null, enroll
       if (!before.groupId) return jsonError(409, `${before.fullName} is not in a group`)
       await query(`UPDATE class_enrollments SET group_id = NULL, updated_at = now() WHERE id = $1`, [enrollmentId])
       const [after] = await query(`${ENROLLMENT_SELECT} WHERE enrollment_id = $1`, [enrollmentId])
-      await logActivity({ userId: actor.id, action: 'PARTICIPANT_UNASSIGNED', entityType: 'PARTICIPANT', entityId: before.participantId, description: `Removed ${before.fullName} from ${before.groupName}`, oldValues: { groupId: before.groupId }, newValues: { groupId: null } })
+      await logActivity({ userId: actor.id, action: 'PARTICIPANT_UNASSIGNED', entityType: 'PARTICIPANT', entityId: before.participantId, description: `Removed ${before.fullName} from ${before.groupName} in ${before.className}`, oldValues: { groupId: before.groupId }, newValues: { groupId: null } })
       return json({ participant: after })
     }
 
-    if (before.groupId) return jsonError(409, `${before.fullName} is already in ${before.groupName}. Use Move to change groups.`)
+    if (String(groupId) === String(before.groupId)) return json({ participant: before })
+
+    const [target] = await query(
+      `SELECT id, name, attendance_mode AS "attendanceMode", status, class_id AS "classId",
+              current_members AS "currentMembers", capacity
+       FROM group_overview
+       WHERE id = $1`,
+      [groupId],
+    )
+    if (!target || String(target.classId) !== String(before.classId)) return jsonError(400, 'That group does not belong to this class')
+    if (target.status !== 'ACTIVE') return jsonError(400, `${target.name} is not active`)
+    if (target.attendanceMode !== before.attendanceMode) return jsonError(400, `${target.name} is for ${target.attendanceMode === 'ONLINE' ? 'online' : 'physical'} participants`)
+    if (target.currentMembers >= target.capacity) return jsonError(409, `${target.name} is full`)
+
     await query(`UPDATE class_enrollments SET group_id = $1, updated_at = now() WHERE id = $2`, [groupId, enrollmentId])
     const [after] = await query(`${ENROLLMENT_SELECT} WHERE enrollment_id = $1`, [enrollmentId])
-    await logActivity({ userId: actor.id, action: 'PARTICIPANT_ASSIGNED', entityType: 'PARTICIPANT', entityId: before.participantId, description: `Assigned ${before.fullName} to ${after.groupName}`, oldValues: { groupId: null }, newValues: { groupId } })
+
+    const action = before.groupId ? 'PARTICIPANT_MOVED' : 'PARTICIPANT_ASSIGNED'
+    const description = before.groupId
+      ? `Moved ${before.fullName} from ${before.groupName} to ${after.groupName} in ${before.className}`
+      : `Assigned ${before.fullName} to ${after.groupName} in ${before.className}`
+    await logActivity({ userId: actor.id, action, entityType: 'PARTICIPANT', entityId: before.participantId, description, oldValues: { groupId: before.groupId }, newValues: { groupId } })
     return json({ participant: after })
   }
 
