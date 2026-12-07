@@ -8,7 +8,7 @@ import { json, jsonError } from './http.mts'
 
 const GROUP_SELECT = `
   SELECT id, class_id AS "classId", class_name AS "className", name, group_number AS "groupNumber", capacity,
-         attendance_mode AS "attendanceMode", status, whatsapp_link AS "whatsappLink", group_leader_id AS "groupLeaderId",
+         status, whatsapp_link AS "whatsappLink", group_leader_id AS "groupLeaderId",
          group_leader_name AS "groupLeaderName", current_members AS "currentMembers",
          available_spaces AS "availableSpaces", created_at AS "createdAt"
   FROM group_overview`
@@ -20,7 +20,6 @@ const leaderSchema = z.coerce.number().int().positive().nullish()
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   capacity: capacitySchema.optional(),
-  attendanceMode: modeSchema,
   groupLeaderId: leaderSchema,
 })
 
@@ -55,7 +54,7 @@ const whatsappSchema = z.object({
 })
 
 const generateSchema = z.object({
-  attendanceMode: modeSchema,
+  attendanceMode: modeSchema.optional(),
   strategy: z.enum(['NEW', 'FILL']),
   capacity: capacitySchema.optional(),
   confirm: z.boolean().default(false),
@@ -69,12 +68,10 @@ type Plan = { steps: Step[]; totalToAssign: number; leftover: number }
 
 const requireAdmin = (user: SessionUser | null) => (user?.role === 'ADMIN' ? null : jsonError(403, 'Forbidden'))
 
-// All groups across classes, filterable by class, attendance mode and status.
+// All groups across classes, filterable by class and status.
 export async function listGroups(url: URL) {
   const classParam = url.searchParams.get('classId')
   const classId = classParam && /^\d+$/.test(classParam) ? classParam : null
-  const modeParam = url.searchParams.get('attendanceMode')
-  const mode = modeParam === 'ONLINE' || modeParam === 'PHYSICAL' ? modeParam : null
   const statusParam = url.searchParams.get('status')
   const status = statusParam === 'ACTIVE' || statusParam === 'ARCHIVED' ? statusParam : null
   const search = (url.searchParams.get('search') ?? '').trim()
@@ -82,11 +79,10 @@ export async function listGroups(url: URL) {
   const groups = await query(
     `${GROUP_SELECT}
      WHERE ($1::bigint IS NULL OR class_id = $1::bigint)
-       AND ($2::text IS NULL OR attendance_mode = $2::text)
-       AND ($3::text IS NULL OR status = $3::text)
-       AND ($4::text = '' OR name ILIKE $5 OR group_leader_name ILIKE $5)
+       AND ($2::text IS NULL OR status = $2::text)
+       AND ($3::text = '' OR name ILIKE $4 OR group_leader_name ILIKE $4)
      ORDER BY class_name, group_number`,
-    [classId, mode, status, search, pattern],
+    [classId, status, search, pattern],
   )
   return json({ groups })
 }
@@ -122,9 +118,9 @@ async function createGroup(req: Request, user: SessionUser, classId: string, def
   const [{ next }] = await query(`SELECT (COALESCE(MAX(group_number), 0) + 1)::int AS next FROM groups WHERE class_id = $1`, [classId])
   const name = v.name ?? groupName(next)
   const [row] = await query(
-    `INSERT INTO groups (class_id, name, group_number, capacity, attendance_mode, group_leader_id)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [classId, name, next, v.capacity ?? defaultCapacity, v.attendanceMode, v.groupLeaderId ?? null],
+    `INSERT INTO groups (class_id, name, group_number, capacity, group_leader_id)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [classId, name, next, v.capacity ?? defaultCapacity, v.groupLeaderId ?? null],
   )
   const [group] = await query(`${GROUP_SELECT} WHERE id = $1`, [row.id])
   await logActivity({ userId: user.id, action: 'GROUP_CREATED', entityType: 'GROUP', entityId: row.id, description: `Created ${name}`, newValues: group })
@@ -194,9 +190,9 @@ async function buildPlan(q: Query, classId: string, defaultCapacity: number, v: 
   const pending = (await q(
     `SELECT enrollment_id AS "enrollmentId", full_name AS "fullName", registration_number AS "registrationNumber"
      FROM enrollment_overview
-     WHERE class_id = $1 AND attendance_mode = $2 AND group_id IS NULL
+     WHERE class_id = $1 AND group_id IS NULL AND ($2::text IS NULL OR attendance_mode = $2::text)
      ORDER BY enrollment_id`,
-    [classId, v.attendanceMode],
+    [classId, v.attendanceMode ?? null],
   )) as Member[]
 
   const steps: Step[] = []
@@ -213,9 +209,9 @@ async function buildPlan(q: Query, classId: string, defaultCapacity: number, v: 
     const groups = await q(
       `SELECT id, name, group_number AS "groupNumber", capacity, current_members AS "currentMembers"
        FROM group_overview
-       WHERE class_id = $1 AND attendance_mode = $2 AND status = 'ACTIVE'
+       WHERE class_id = $1 AND status = 'ACTIVE'
        ORDER BY group_number`,
-      [classId, v.attendanceMode],
+      [classId],
     )
     let offset = 0
     for (const g of groups) {
@@ -250,8 +246,8 @@ async function generate(req: Request, user: SessionUser, classId: string, defaul
       let groupId = step.groupId
       if (step.action === 'CREATE') {
         const [row] = await q(
-          `INSERT INTO groups (class_id, name, group_number, capacity, attendance_mode) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [classId, step.name, step.groupNumber, step.capacity, v.attendanceMode],
+          `INSERT INTO groups (class_id, name, group_number, capacity) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [classId, step.name, step.groupNumber, step.capacity],
         )
         groupId = row.id
       }
@@ -266,8 +262,9 @@ async function generate(req: Request, user: SessionUser, classId: string, defaul
   const confirmed = plan.totalToAssign > 0
   if (confirmed) {
     const created = plan.steps.filter((s) => s.action === 'CREATE').length
-    const description = `Allocated ${plan.totalToAssign} ${v.attendanceMode.toLowerCase()} participants (${created} new groups, ${plan.steps.length - created} existing groups filled)`
-    await logActivity({ userId: user.id, action: 'GROUPS_ALLOCATED', entityType: 'GROUP', entityId: classId, description, newValues: { strategy: v.strategy, attendanceMode: v.attendanceMode, ...plan } })
+    const scope = v.attendanceMode ? ` ${v.attendanceMode.toLowerCase()}` : ''
+    const description = `Allocated ${plan.totalToAssign}${scope} participants (${created} new groups, ${plan.steps.length - created} existing groups filled)`
+    await logActivity({ userId: user.id, action: 'GROUPS_ALLOCATED', entityType: 'GROUP', entityId: classId, description, newValues: { strategy: v.strategy, attendanceMode: v.attendanceMode ?? null, ...plan } })
   }
   return json({ plan, confirmed })
 }
