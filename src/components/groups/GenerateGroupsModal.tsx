@@ -12,16 +12,16 @@ type Props = {
   onDone: () => void
 }
 
-type Options = { attendanceMode: AttendanceMode; strategy: 'NEW' | 'FILL'; capacity: number | null }
+type Options = { attendanceMode: AttendanceMode | 'ALL'; strategy: 'NEW' | 'FILL'; capacity: number | null }
 
 export default function GenerateGroupsModal({ open, classId, defaultCapacity, onClose, onDone }: Props) {
-  const [options, setOptions] = useState<Options>({ attendanceMode: 'ONLINE', strategy: 'NEW', capacity: null })
+  const [options, setOptions] = useState<Options>({ attendanceMode: 'ALL', strategy: 'NEW', capacity: null })
   const [plan, setPlan] = useState<GenerationPlan | null>(null)
 
   const run = useMutation({
     mutationFn: (confirm: boolean) =>
       api<{ plan: GenerationPlan; confirmed: boolean }>(`/classes/${classId}/groups/generate`, {
-        body: { ...options, capacity: options.strategy === 'NEW' ? options.capacity ?? undefined : undefined, confirm },
+        body: { ...options, attendanceMode: options.attendanceMode === 'ALL' ? undefined : options.attendanceMode, capacity: options.strategy === 'NEW' ? options.capacity ?? undefined : undefined, confirm },
       }),
     onSuccess: ({ plan, confirmed }, confirm) => {
       setPlan(plan)
@@ -63,11 +63,15 @@ export default function GenerateGroupsModal({ open, classId, defaultCapacity, on
       }
     >
       <Form layout="vertical" requiredMark={false}>
-        <Form.Item label="Attendance type">
+        <Form.Item label="Participants" extra="Groups can mix online and physical participants. Choose who to allocate.">
           <Select
             value={options.attendanceMode}
             onChange={(attendanceMode) => { setOptions({ ...options, attendanceMode }); setPlan(null) }}
-            options={[{ value: 'ONLINE', label: 'Online participants' }, { value: 'PHYSICAL', label: 'Physical participants' }]}
+            options={[
+              { value: 'ALL', label: 'All unassigned (mixed)' },
+              { value: 'ONLINE', label: 'Online participants only' },
+              { value: 'PHYSICAL', label: 'Physical participants only' },
+            ]}
           />
         </Form.Item>
         <Form.Item label="What should happen?">
@@ -95,7 +99,7 @@ export default function GenerateGroupsModal({ open, classId, defaultCapacity, on
       </Form>
 
       {!plan && <Typography.Text type="secondary">Preview the allocation first. Nothing is saved until you confirm.</Typography.Text>}
-      {nothingToAllocate && <Alert type="info" showIcon message="No unassigned participants match this attendance type." />}
+      {nothingToAllocate && <Alert type="info" showIcon message="No unassigned participants match this selection." />}
       {plan && !nothingToAllocate && (
         <>
           <Alert

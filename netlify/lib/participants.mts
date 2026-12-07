@@ -431,7 +431,7 @@ export async function enrollments(req: Request, user: SessionUser | null, enroll
     if (String(groupId) === String(before.groupId)) return json({ participant: before })
 
     const [target] = await query(
-      `SELECT id, name, attendance_mode AS "attendanceMode", status, class_id AS "classId",
+      `SELECT id, name, status, class_id AS "classId",
               current_members AS "currentMembers", capacity
        FROM group_overview
        WHERE id = $1`,
@@ -439,7 +439,6 @@ export async function enrollments(req: Request, user: SessionUser | null, enroll
     )
     if (!target || String(target.classId) !== String(before.classId)) return jsonError(400, 'That group does not belong to this class')
     if (target.status !== 'ACTIVE') return jsonError(400, `${target.name} is not active`)
-    if (target.attendanceMode !== before.attendanceMode) return jsonError(400, `${target.name} is for ${target.attendanceMode === 'ONLINE' ? 'online' : 'physical'} participants`)
     if (target.currentMembers >= target.capacity) return jsonError(409, `${target.name} is full`)
 
     await query(`UPDATE class_enrollments SET group_id = $1, updated_at = now() WHERE id = $2`, [groupId, enrollmentId])

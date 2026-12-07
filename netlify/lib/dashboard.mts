@@ -14,9 +14,7 @@ export async function summary(user: SessionUser | null) {
        (SELECT count(*)::int FROM class_enrollments WHERE attendance_mode = 'ONLINE') AS "onlineParticipants",
        (SELECT count(*)::int FROM class_enrollments WHERE attendance_mode = 'PHYSICAL') AS "physicalParticipants",
        (SELECT count(*)::int FROM class_enrollments WHERE group_id IS NULL) AS "unassignedParticipants",
-       (SELECT count(*)::int FROM groups) AS "totalGroups",
-       (SELECT count(*)::int FROM groups WHERE attendance_mode = 'ONLINE') AS "onlineGroups",
-       (SELECT count(*)::int FROM groups WHERE attendance_mode = 'PHYSICAL') AS "physicalGroups"`,
+       (SELECT count(*)::int FROM groups) AS "totalGroups"`,
   )
 
   const recentClasses = await query(
@@ -35,8 +33,6 @@ export async function summary(user: SessionUser | null) {
   const distribution = await query(
     `SELECT c.id, c.name,
             count(g.id)::int AS groups,
-            (count(g.id) FILTER (WHERE g.attendance_mode = 'ONLINE'))::int AS "onlineGroups",
-            (count(g.id) FILTER (WHERE g.attendance_mode = 'PHYSICAL'))::int AS "physicalGroups",
             (COALESCE(sum(g.current_members), 0))::int AS members,
             (COALESCE(sum(g.capacity), 0))::int AS capacity
      FROM classes c
