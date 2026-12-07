@@ -62,7 +62,7 @@ export default function Participants() {
   const assignmentGroups = groups.data ?? []
   const groupOptionsFor = (p: Enrollment) => {
     const options = assignmentGroups
-      .filter((g) => g.classId === p.classId && g.attendanceMode === p.attendanceMode)
+      .filter((g) => g.classId === p.classId)
       .map((g) => ({ value: g.id, label: `${g.name} · ${g.availableSpaces} spaces left` }))
     if (p.groupId && !options.some((o) => o.value === p.groupId)) {
       options.unshift({ value: p.groupId, label: p.groupName ?? `Group ${p.groupId}` })

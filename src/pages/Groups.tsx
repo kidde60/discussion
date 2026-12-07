@@ -9,8 +9,7 @@ import GroupFormModal, { type GroupFormValues } from '../components/groups/Group
 import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../services/api'
 import type { ClassSummary } from '../types/classes'
-import type { AttendanceMode, GroupSummary } from '../types/groups'
-import AttendanceTag from '../components/common/AttendanceTag'
+import type { GroupSummary } from '../types/groups'
 
 export default function Groups() {
   const { isAdmin } = useAuth()
@@ -19,13 +18,11 @@ export default function Groups() {
   const [searchText, setSearchText] = useState('')
   const search = useDebouncedValue(searchText.trim())
   const [classFilter, setClassFilter] = useState<string | undefined>()
-  const [modeFilter, setModeFilter] = useState<string | undefined>()
   const [formOpen, setFormOpen] = useState(false)
 
   const query = new URLSearchParams()
   if (search) query.set('search', search)
   if (classFilter) query.set('classId', classFilter)
-  if (modeFilter) query.set('attendanceMode', modeFilter)
 
   const groups = useQuery({
     queryKey: ['groups', query.toString()],
@@ -41,7 +38,7 @@ export default function Groups() {
 
   const create = useMutation({
     mutationFn: (v: GroupFormValues) =>
-      api(`/classes/${v.classId}/groups`, { body: { name: v.name || undefined, capacity: v.capacity, attendanceMode: v.attendanceMode, groupLeaderId: v.groupLeaderId } }),
+      api(`/classes/${v.classId}/groups`, { body: { name: v.name || undefined, capacity: v.capacity, groupLeaderId: v.groupLeaderId } }),
     onSuccess: () => {
       message.success('Group created')
       setFormOpen(false)
@@ -53,7 +50,6 @@ export default function Groups() {
   const columns: TableProps<GroupSummary>['columns'] = [
     { title: 'Group', dataIndex: 'name', render: (v, g) => <Link to={`/groups/${g.id}`}>{v}</Link> },
     { title: 'Class', dataIndex: 'className' },
-    { title: 'Type', dataIndex: 'attendanceMode', render: (m: AttendanceMode) => <AttendanceTag mode={m} /> },
     { title: 'Capacity', dataIndex: 'capacity', align: 'right' },
     {
       title: 'Members',
@@ -82,14 +78,6 @@ export default function Groups() {
       <Space wrap className="mb-4">
         <Input placeholder="Search by group or leader name" allowClear prefix={<Search size={14} />} value={searchText} onChange={(e) => setSearchText(e.target.value)} style={{ width: 280 }} />
         <Select allowClear placeholder="All classes" value={classFilter} onChange={setClassFilter} options={classOptions} style={{ width: 280 }} />
-        <Select
-          allowClear
-          placeholder="All types"
-          value={modeFilter}
-          onChange={setModeFilter}
-          options={[{ value: 'ONLINE', label: 'Online' }, { value: 'PHYSICAL', label: 'Physical' }]}
-          style={{ width: 160 }}
-        />
       </Space>
       {groups.isError && <Alert type="error" showIcon message="Could not load groups" description={groups.error.message} className="mb-4" />}
       <Table<GroupSummary>

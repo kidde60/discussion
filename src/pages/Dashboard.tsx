@@ -90,8 +90,6 @@ export default function Dashboard() {
           columns={[
             { title: 'Class', dataIndex: 'name', render: (v: string, c) => <Link to={`/classes/${c.id}`}>{v}</Link> },
             { title: 'Groups', dataIndex: 'groups', align: 'right' },
-            { title: 'Online groups', dataIndex: 'onlineGroups', align: 'right' },
-            ...(s.physicalGroups !== null ? [{ title: 'Physical groups', dataIndex: 'physicalGroups', align: 'right' as const }] : []),
             { title: 'Members', dataIndex: 'members', align: 'right' },
             { title: 'Free spaces', key: 'free', align: 'right', render: (_: unknown, c: DashboardData['groupDistribution'][number]) => c.capacity - c.members },
           ]}
