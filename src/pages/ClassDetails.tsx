@@ -9,8 +9,7 @@ import GenerateGroupsModal from '../components/groups/GenerateGroupsModal'
 import { useAuth } from '../context/AuthContext'
 import { api, ApiError, download } from '../services/api'
 import type { ClassStatus, ClassSummary } from '../types/classes'
-import type { AttendanceMode, GroupSummary } from '../types/groups'
-import AttendanceTag from '../components/common/AttendanceTag'
+import type { GroupSummary } from '../types/groups'
 
 export default function ClassDetails() {
   const { classId } = useParams()
@@ -37,7 +36,7 @@ export default function ClassDetails() {
   }
 
   const createGroup = useMutation({
-    mutationFn: (v: GroupFormValues) => api(`/classes/${classId}/groups`, { body: { name: v.name || undefined, capacity: v.capacity, attendanceMode: v.attendanceMode, groupLeaderId: v.groupLeaderId } }),
+    mutationFn: (v: GroupFormValues) => api(`/classes/${classId}/groups`, { body: { name: v.name || undefined, capacity: v.capacity, groupLeaderId: v.groupLeaderId } }),
     onSuccess: () => {
       message.success('Group created')
       setGroupFormOpen(false)
@@ -137,7 +136,6 @@ export default function ClassDetails() {
           scroll={{ x: 700 }}
           columns={[
             { title: 'Group', dataIndex: 'name', render: (v, g) => <Link to={`/groups/${g.id}`}>{v}</Link> },
-            { title: 'Type', dataIndex: 'attendanceMode', render: (m: AttendanceMode) => <AttendanceTag mode={m} /> },
             { title: 'Capacity', dataIndex: 'capacity', align: 'right' },
             { title: 'Members', dataIndex: 'currentMembers', align: 'right' },
             { title: 'Available', dataIndex: 'availableSpaces', align: 'right' },

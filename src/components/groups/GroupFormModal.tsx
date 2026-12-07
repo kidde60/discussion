@@ -5,14 +5,13 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { api } from '../../services/api'
-import type { AttendanceMode, GroupSummary } from '../../types/groups'
+import type { GroupSummary } from '../../types/groups'
 import type { Enrollment } from '../../types/participants'
 
 const schema = z.object({
   classId: z.string().min(1, 'Choose a class'),
   name: z.string().trim().max(120),
   capacity: z.number({ error: 'Enter a capacity' }).int().min(1, 'At least 1').max(500),
-  attendanceMode: z.enum(['ONLINE', 'PHYSICAL']),
   groupLeaderId: z.string().nullable(),
 })
 
@@ -32,7 +31,7 @@ type Props = {
 export default function GroupFormModal({ open, editing, classId, classOptions, defaultCapacity, submitting, onCancel, onSubmit }: Props) {
   const { control, handleSubmit, reset, setValue } = useForm<GroupFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { classId: classId ?? '', name: '', capacity: defaultCapacity, attendanceMode: 'ONLINE', groupLeaderId: null },
+    defaultValues: { classId: classId ?? '', name: '', capacity: defaultCapacity, groupLeaderId: null },
   })
   const selectedClass = useWatch({ control, name: 'classId' })
   const leaderClass = editing?.classId ?? (selectedClass || null)
@@ -53,8 +52,8 @@ export default function GroupFormModal({ open, editing, classId, classOptions, d
     if (!open) return
     reset(
       editing
-        ? { classId: editing.classId, name: editing.name, capacity: editing.capacity, attendanceMode: editing.attendanceMode, groupLeaderId: editing.groupLeaderId }
-        : { classId: classId ?? '', name: '', capacity: defaultCapacity, attendanceMode: 'ONLINE' as AttendanceMode, groupLeaderId: null },
+        ? { classId: editing.classId, name: editing.name, capacity: editing.capacity, groupLeaderId: editing.groupLeaderId }
+        : { classId: classId ?? '', name: '', capacity: defaultCapacity, groupLeaderId: null },
     )
   }, [open, editing, classId, defaultCapacity, reset])
 
@@ -104,17 +103,6 @@ export default function GroupFormModal({ open, editing, classId, classOptions, d
             </Form.Item>
           )}
         />
-        {!editing && (
-          <Controller
-            name="attendanceMode"
-            control={control}
-            render={({ field }) => (
-              <Form.Item label="Attendance type" extra="Only participants with this attendance type can join the group.">
-                <Select {...field} options={[{ value: 'ONLINE', label: 'Online' }, { value: 'PHYSICAL', label: 'Physical' }]} />
-              </Form.Item>
-            )}
-          />
-        )}
         <Controller
           name="groupLeaderId"
           control={control}

@@ -143,7 +143,6 @@ export default function GroupDetails() {
       >
         <Descriptions column={{ xs: 1, sm: 2 }} size="small">
           <Descriptions.Item label="Class"><Link to={`/classes/${g.classId}`}>{g.className}</Link></Descriptions.Item>
-          <Descriptions.Item label="Type"><AttendanceTag mode={g.attendanceMode} /></Descriptions.Item>
           <Descriptions.Item label="Capacity">{g.capacity}</Descriptions.Item>
           <Descriptions.Item label="Members">{g.currentMembers} ({g.availableSpaces} spaces left)</Descriptions.Item>
           <Descriptions.Item label="Group leader">{g.groupLeaderName ?? 'Not assigned'}</Descriptions.Item>
@@ -211,7 +210,6 @@ export default function GroupDetails() {
               loading={unassigned.isLoading}
               style={{ width: 360 }}
               options={(unassigned.data ?? [])
-                .filter((p) => p.attendanceMode === g.attendanceMode)
                 .map((p) => ({ value: p.enrollmentId, label: `${p.fullName} (${p.registrationNumber}) · ${p.attendanceMode === 'ONLINE' ? 'Online' : 'Physical'}` }))}
             />
             <Button icon={<UserPlus size={14} />} disabled={!assignId} loading={assign.isPending} onClick={() => assignId && assign.mutate(assignId)}>
