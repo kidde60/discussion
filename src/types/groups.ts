@@ -9,7 +9,6 @@ export type GroupSummary = {
   name: string
   groupNumber: number
   capacity: number
-  attendanceMode: AttendanceMode
   status: ClassStatus
   whatsappLink: string | null
   groupLeaderId: string | null
